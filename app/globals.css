@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg: #0a0c10;
+  --surface: #11141a;
+  --surface-2: #161a22;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #e8eaef;
+  --muted: #98a1b3;
+  --accent: #34d399;
+  --accent-strong: #10b981;
+  --ring: rgba(52, 211, 153, 0.45);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: rgba(52, 211, 153, 0.3);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card {
+  @apply rounded-xl border p-5 sm:p-6;
+  border-color: var(--border);
+  background: var(--surface);
+}
+.label {
+  @apply text-xs font-medium uppercase tracking-wider;
+  color: var(--muted);
+}
+.input {
+  @apply w-full rounded-lg border px-3 py-2.5 text-slate-100 transition-colors;
+  border-color: var(--border-strong);
+  background: var(--bg);
+  outline: none;
+  min-height: 44px;
+}
+.input:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.input::placeholder {
+  color: #5d6578;
+}
+.btn {
+  @apply inline-flex items-center justify-center rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  min-height: 44px;
+}
+.btn:hover:not(:disabled) {
+  background: #1e232d;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.btn-primary {
+  @apply inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  background: var(--accent-strong);
+  color: #04130d;
+  min-height: 44px;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+}
+.btn-primary:active:not(:disabled),
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Segmented control */
+.segmented {
+  @apply inline-flex rounded-lg border p-1;
+  border-color: var(--border-strong);
+  background: var(--bg);
+}
+.segmented button {
+  @apply rounded-md px-3 py-1.5 text-sm font-medium transition-colors;
+  color: var(--muted);
+  min-height: 36px;
+}
+.segmented button:hover {
+  color: var(--text);
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.alert-warn {
+  @apply rounded-lg border px-3 py-2 text-sm;
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.08);
+  color: #fcd34d;
+}
+
+.skeleton {
+  border-radius: 0.5rem;
+  background: linear-gradient(90deg, var(--surface-2), #1e232d, var(--surface-2));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.fade-in {
+  animation: fade-in 220ms ease-out both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

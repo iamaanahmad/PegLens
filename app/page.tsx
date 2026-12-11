@@ -20,10 +20,9 @@ const WalletMultiButton = dynamic(() => import("@solana/wallet-adapter-react-ui"
 
 export default function Home() {
   const [token, setToken] = useState(PICKER_TOKENS[0].symbol);
-  const [budgetStr, setBudgetStr] = useState("2000");
+  const [amountStr, setAmountStr] = useState("2000");
   const [limitStr, setLimitStr] = useState("0.5");
   const [reverse, setReverse] = useState(false);
-  const [sizeStr, setSizeStr] = useState("1000");
 
   const [reference, setReference] = useState<RwaReference | null>(null);
   const [risk, setRisk] = useState<RiskData | null>(null);
@@ -34,8 +33,15 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [watch, setWatch] = useState<Watch | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  /** The inputs the displayed result was computed from. Results and actions are bound to this, not to live input. */
+  const [ran, setRan] = useState<{ token: string; amount: number; limitPct: number; reverse: boolean } | null>(null);
 
   useEffect(() => setWatch(loadWatch()), []);
+  // Run the default calculation once on load so the first screen shows a real answer.
+  useEffect(() => {
+    run(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(id);
@@ -44,9 +50,9 @@ export default function Home() {
   const market = useMemo(() => usMarketStatus(new Date(now)), [now]);
   const stale = reference ? referenceIsStale(reference, now) : false;
 
-  const budget = Number(budgetStr);
+  const budget = Number(amountStr);
   const limitPct = Number(limitStr);
-  const size = Number(sizeStr);
+  const size = budget;
   const inputError = (() => {
     if (!reverse && !(budget > 0)) return "Enter a budget above zero.";
     if (reverse && !(size > 0)) return "Enter a size above zero.";
@@ -54,8 +60,22 @@ export default function Home() {
     return null;
   })();
 
+  function clearRun() {
+    setResult(null);
+    setReverseRung(null);
+    setRan(null);
+    setError(null);
+  }
+
+  function changeMode(next: boolean) {
+    if (next === reverse) return;
+    setReverse(next);
+    clearRun();
+  }
+
   function changeToken(t: string) {
     setToken(t);
+    clearRun();
     setReference(null);
     setRisk(null);
     setRiskError(null);
@@ -71,6 +91,7 @@ export default function Home() {
     setError(null);
     try {
       const limitBps = pctToBps(limitPct);
+      const snapshot = { token, amount: budget, limitPct, reverse };
       let ref = reference;
       if (!ref || force || referenceIsStale(ref)) ref = await fetchReference(token, force);
       setReference(ref);
@@ -90,6 +111,7 @@ export default function Home() {
       } else {
         setResult(await runSizing({ token, budget, limitBps, reference: ref }));
       }
+      setRan(snapshot);
       setNow(Date.now());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -98,20 +120,26 @@ export default function Home() {
     }
   }
 
-  const limitBps = !inputError ? pctToBps(limitPct) : 0;
+  // Everything displayed or executed below comes from the run snapshot, never from live input.
+  const dirty = !!ran && (ran.token !== token || ran.amount !== budget || ran.limitPct !== limitPct || ran.reverse !== reverse);
+  const dim = loading || dirty;
+  const runLimitPct = ran?.limitPct ?? limitPct;
+  const runBudget = ran?.amount ?? budget;
+  const limitBps = ran ? pctToBps(ran.limitPct) : 0;
   const maxUsdc = result?.maxUsdc ?? 0;
-  const warnSize = reverse ? size : maxUsdc || budget;
+  const warnSize = reverse ? runBudget : maxUsdc || runBudget;
   const warnings = riskWarnings(risk, warnSize, now);
   const tokenInfo = getToken(token);
 
   function createAlert() {
-    const w: Watch = { token, budgetUsdc: budget, maxPremiumPct: limitPct, createdAt: new Date().toISOString() };
+    if (!ran || dirty) return;
+    const w: Watch = { token: ran.token, budgetUsdc: ran.amount, maxPremiumPct: ran.limitPct, createdAt: new Date().toISOString() };
     saveWatch(w);
     setWatch(w);
   }
 
   const reverseOk = reverseRung?.rung.status === "ok" ? reverseRung.rung : null;
-  const executeSize = reverse ? (reverseOk?.qualifies ? size : 0) : maxUsdc;
+  const executeSize = reverse ? (reverseOk?.qualifies ? runBudget : 0) : maxUsdc;
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">
@@ -143,10 +171,10 @@ export default function Home() {
             Your order
           </h2>
           <div className="segmented" role="group" aria-label="Mode">
-            <button type="button" aria-pressed={!reverse} onClick={() => setReverse(false)}>
+            <button type="button" aria-pressed={!reverse} onClick={() => changeMode(false)}>
               Max size
             </button>
-            <button type="button" aria-pressed={reverse} onClick={() => setReverse(true)}>
+            <button type="button" aria-pressed={reverse} onClick={() => changeMode(true)}>
               Check premium
             </button>
           </div>
@@ -165,16 +193,16 @@ export default function Home() {
           {reverse ? (
             <label>
               <span className="label">Size (USDC)</span>
-              <input className="input mt-1" inputMode="decimal" value={sizeStr} onChange={(e) => setSizeStr(e.target.value)} />
+              <input className="input mt-1" inputMode="decimal" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
             </label>
           ) : (
             <label>
               <span className="label">Budget (USDC)</span>
-              <input className="input mt-1" inputMode="decimal" value={budgetStr} onChange={(e) => setBudgetStr(e.target.value)} />
+              <input className="input mt-1" inputMode="decimal" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
             </label>
           )}
           <label>
-            <span className="label">Max premium (%)</span>
+            <span className="label">Max premium vs CoinGecko price (%)</span>
             <input className="input mt-1" inputMode="decimal" value={limitStr} onChange={(e) => setLimitStr(e.target.value)} />
           </label>
         </div>
@@ -204,18 +232,25 @@ export default function Home() {
         )}
       </section>
 
+      {dirty && !loading && (
+        <p role="status" className="alert-warn">
+          Inputs changed. The results below are from your previous run. Recheck quotes before acting.
+        </p>
+      )}
+
+      <div className={`space-y-6 transition-opacity ${dim ? "opacity-50" : ""}`} aria-busy={loading}>
       {!reverse && result && (
         <section className="card fade-in border-emerald-400/30" aria-live="polite">
           {result.maxUsdc > 0 && result.maxRung ? (
             <>
-              <p className="label">Max qualifying size at {limitPct}% premium</p>
+              <p className="label">Largest verified size within {runLimitPct}% premium</p>
               <p className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl text-emerald-300">
                 {usd(result.maxUsdc, 0)} <span className="text-xl text-slate-300">≈ {shares(result.maxRung.sharesOut)} {token}</span>
               </p>
             </>
           ) : (
             <>
-              <p className="label">Max qualifying size at {limitPct}% premium</p>
+              <p className="label">Largest verified size within {runLimitPct}% premium</p>
               <p className="mt-1 text-2xl font-semibold text-rose-300 sm:text-3xl">No size qualifies right now</p>
             </>
           )}
@@ -223,10 +258,10 @@ export default function Home() {
             {result.fullQualifies
               ? `Your full ${usd(result.budget, 0)} budget qualifies.`
               : `Your full ${usd(result.budget, 0)} budget does not qualify.`}
-            {result.maxUsdc > 0 && !result.fullQualifies && " Max size verified with real Jupiter quotes, not interpolated."}
+            {result.maxUsdc > 0 && !result.fullQualifies && " Largest size confirmed by a real Jupiter quote from a finite set of probes, not interpolated."}
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            Computed {time(result.computedAt)} against reference {usd(result.referencePrice, 4)} (updated {time(result.referenceUpdatedAt)}). Slippage {result.slippageBps} bps.
+            Premium is measured against the CoinGecko tokenized-market price, not the underlying stock. Computed {time(result.computedAt)} against reference {usd(result.referencePrice, 4)} (updated {time(result.referenceUpdatedAt)}). Slippage {result.slippageBps} bps.
           </p>
           {stale && <p className="mt-2 text-sm text-amber-400">Reference price is stale. This answer is marked stale. Refresh before trading.</p>}
           {warnings.length > 0 && (
@@ -244,7 +279,7 @@ export default function Home() {
       {reverse && reverseRung && (
         <section className="card fade-in border-emerald-400/30" aria-live="polite">
           {reverseRung.rung.status === "no-quote" ? (
-            <p className="text-amber-400">No quote for {usd(size, 0)}: {reverseRung.rung.reason}</p>
+            <p className="text-amber-400">No quote for {usd(runBudget, 0)}: {reverseRung.rung.reason}</p>
           ) : (
             <>
               <p className="label">Premium at {usd(reverseRung.rung.sizeUsdc, 0)}</p>
@@ -252,7 +287,7 @@ export default function Home() {
                 {signedPct(reverseRung.rung.premium)}
               </p>
               <p className="mt-2 text-sm">
-                {reverseRung.rung.qualifies ? "Within" : "Over"} your {limitPct}% limit. Effective price {usd(reverseRung.rung.effectivePrice, 4)} for {shares(reverseRung.rung.sharesOut)} {token}.
+                {reverseRung.rung.qualifies ? "Within" : "Over"} your {runLimitPct}% limit (vs CoinGecko tokenized-market price). Effective price {usd(reverseRung.rung.effectivePrice, 4)} for {shares(reverseRung.rung.sharesOut)} {token}.
               </p>
               <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-4">
                 <div><dt className="label">Reference</dt><dd>{usd(reverseRung.rung.cost.referencePrice, 4)}</dd></div>
@@ -280,6 +315,10 @@ export default function Home() {
 
       {!reverse && result && <SizingLadder rungs={result.rungs} maxRung={result.maxRung} stale={stale} />}
 
+      {!reverse && result && !result.split && (
+        <p className="text-sm text-slate-400">No split needed: your full budget qualifies.</p>
+      )}
+
       {!reverse && result?.split && (
         <section className="card">
           <h2 className="text-lg font-semibold">Split plan</h2>
@@ -287,7 +326,7 @@ export default function Home() {
             Buy <strong>{usd(result.split.nowUsdc, 0)}</strong> now within your limit.{" "}
             <strong>{usd(result.split.waitUsdc, 0)}</strong> waits on alert.
           </p>
-          <button className="btn mt-3" onClick={createAlert} disabled={!!watch && !watch.triggeredAt}>
+          <button className="btn mt-3" onClick={createAlert} disabled={dirty || (!!watch && !watch.triggeredAt)}>
             {watch && !watch.triggeredAt ? "Alert active" : `Create alert for ${usd(result.budget, 0)}`}
           </button>
         </section>
@@ -299,15 +338,17 @@ export default function Home() {
 
       <ReferencePanel reference={reference} market={market} stale={stale} />
 
-      {(result || reverseRung) && (
+      {(result || reverseRung) && ran && (
         <ExecutePanel
-          token={token}
+          token={ran.token}
           sizeUsdc={executeSize}
-          budget={reverse ? size : budget}
+          budget={runBudget}
           limitBps={limitBps}
           stale={stale}
+          outdated={dirty || loading}
         />
       )}
+      </div>
 
       <footer className="break-words border-t border-white/10 pb-8 pt-6 text-center text-xs leading-relaxed text-slate-500">
         PegLens flags and explains. It never trades for you. Data: CoinGecko API (RWA + onchain), Jupiter quotes. {tokenInfo ? `${tokenInfo.symbol} mint ${tokenInfo.mint}` : ""}

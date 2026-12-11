@@ -14,9 +14,11 @@ type Props = {
   budget: number;
   limitBps: number;
   stale: boolean;
+  /** True while the inputs differ from the run that produced sizeUsdc, or a new run is loading. */
+  outdated?: boolean;
 };
 
-export default function ExecutePanel({ token, sizeUsdc, budget, limitBps, stale }: Props) {
+export default function ExecutePanel({ token, sizeUsdc, budget, limitBps, stale, outdated = false }: Props) {
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
   const [busy, setBusy] = useState(false);
@@ -27,7 +29,9 @@ export default function ExecutePanel({ token, sizeUsdc, budget, limitBps, stale 
   const slippage = slippageFromLimit(limitBps);
   const disabledReason = !publicKey
     ? "Connect a wallet to execute."
-    : stale
+    : outdated
+      ? "Inputs changed. Recheck quotes before executing."
+      : stale
       ? "Reference price is stale. Refresh before executing."
       : sizeUsdc <= 0
         ? "No size qualifies, so there is nothing to execute."
@@ -42,11 +46,20 @@ export default function ExecutePanel({ token, sizeUsdc, budget, limitBps, stale 
       setStatus("Re-checking reference and quote...");
       const ref = await fetchReference(token, true);
       if (referenceIsStale(ref)) throw new Error("Reference price is stale. Try again after CoinGecko updates.");
-      const { rung, raw } = await evaluateSize(token, sizeUsdc, ref.price, limitBps);
+      const first = await evaluateSize(token, sizeUsdc, ref.price, limitBps);
+      if (first.rung.status === "no-quote") throw new Error(`No quote: ${first.rung.reason}`);
+      if (!first.rung.qualifies) throw new Error(`The price moved. ${usd(sizeUsdc, 0)} now has a premium of ${signedPct(first.rung.premium)}, over your limit. Refresh the sizing.`);
+
+      // Slippage must not push the worst-case fill past the premium limit: allow only the headroom left under it.
+      const headroomBps = Math.max(1, Math.floor(limitBps - first.rung.premium * 10_000));
+      const tight = Math.min(slippage, headroomBps);
+      const { rung, raw } = await evaluateSize(token, sizeUsdc, ref.price, limitBps, tight);
       if (rung.status === "no-quote" || !raw) throw new Error(`No quote: ${rung.status === "no-quote" ? rung.reason : "missing"}`);
       if (!rung.qualifies) throw new Error(`The price moved. ${usd(sizeUsdc, 0)} now has a premium of ${signedPct(rung.premium)}, over your limit. Refresh the sizing.`);
+      const minOut = Number(raw.otherAmountThreshold ?? 0) / 10 ** 8;
+      const worst = minOut > 0 ? sizeUsdc / minOut / ref.price - 1 : null;
+      setStatus(`Estimated premium ${signedPct(rung.premium)}, worst case ${worst === null ? "unknown" : signedPct(worst)} at ${tight} bps slippage. Building transaction...`);
 
-      setStatus("Building transaction...");
       const b64 = await buildSwapTransaction(raw, publicKey.toBase58());
       const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
 
@@ -74,7 +87,7 @@ export default function ExecutePanel({ token, sizeUsdc, budget, limitBps, stale 
         {sizeUsdc < budget
           ? `Executes the qualifying size of ${usd(sizeUsdc, 0)}, not the full ${usd(budget, 0)} budget.`
           : `Executes the full ${usd(sizeUsdc, 0)} budget.`}{" "}
-        Slippage tolerance: {slippage} bps ({(slippage / 100).toFixed(2)}%), set from your premium limit.
+        Slippage is capped at {slippage} bps and tightened at signing to the room left under your premium limit, so the worst-case fill stays near it.
       </p>
       <button className="btn-primary mt-3" disabled={busy || !!disabledReason} onClick={execute}>
         {busy ? "Working..." : `Swap ${usd(sizeUsdc, 0)} USDC`}

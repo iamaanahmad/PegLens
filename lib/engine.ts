@@ -39,9 +39,10 @@ export async function evaluateSize(
   sizeUsdc: number,
   referencePrice: number,
   limitBps: number,
+  slippageBps = slippageFromLimit(limitBps),
 ): Promise<{ rung: Rung; raw?: RawQuote; fetchedAt?: string }> {
   try {
-    const { quote, raw, fetchedAt } = await fetchQuote(token, sizeUsdc, slippageFromLimit(limitBps));
+    const { quote, raw, fetchedAt } = await fetchQuote(token, sizeUsdc, slippageBps);
     return { rung: evaluateQuote(sizeUsdc, quote, referencePrice, limitBps), raw, fetchedAt };
   } catch (e) {
     return { rung: { status: "no-quote", sizeUsdc, reason: e instanceof Error ? e.message : "Quote failed" } };
